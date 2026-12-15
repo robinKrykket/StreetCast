@@ -31,5 +31,8 @@ bool dl_get(int i, DlJob* out);
 int dl_find(const char* ep_id, DlJob* out);
 // Pop one finished job (main thread registers it in the store). Returns false if none.
 bool dl_take_finished(DlJob* out);
+// Pause: the running transfer is stopped (its partial file is kept) and nothing new starts.
+// Resume: the queue carries on, continuing the partial file.
+void dl_set_paused(bool paused);
 // True while something is downloading or waiting to.
 bool dl_busy(void);

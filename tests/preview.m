@@ -76,6 +76,9 @@ float gfx_text_width(const char* s, float scale)
 int sys_battery(void) { return 4; }
 bool sys_charging(void) { return false; }
 int sys_wifi(void) { return 3; }
+// Touch targets of the auto-shutoff picker's hour / minute wheels.
+#define PKT_HX 109
+#define PKT_MX 211
 static int fake_hour = 12;
 void sys_clock(int* h, int* m) { *h = fake_hour; *m = fake_hour == 7 || fake_hour == 16 ? 59 : (fake_hour == 12 ? 45 : 0); }
 static const char* kb_answer = "";
@@ -256,6 +259,46 @@ int main(int argc, char** argv)
 		settings.theme = THEME_LIGHT; fake_hour = 12; idle(70);
 		press(K_DOWN); press(K_A); idle(5); printf("lid_buttons=%d (want 1)\n", settings.lid_buttons); snapshot("settings_lid_buttons");
 		press(K_A); idle(3); printf("lid_buttons=%d (want 0)\n", settings.lid_buttons); press(K_A); idle(3);
+		// Auto shutoff picker (row 2): default 1 h 00, set 1 h 30 with the wheels, then turn off, then set again.
+		press(K_DOWN); press(K_A); idle(5); snapshot("shutoff_picker");
+		press(K_RIGHT); for (int i = 0; i < 30; i++) press(K_UP); idle(3); snapshot("shutoff_picker_130");
+		press(K_A); idle(5); printf("shutoff on=%d min=%d (want 1, 90)\n", settings.shutoff_on, settings.shutoff_min); snapshot("settings_shutoff_on");
+		press(K_A); idle(3); press(K_X); idle(3); printf("shutoff on=%d min=%d (want 0, 90)\n", settings.shutoff_on, settings.shutoff_min);
+		press(K_A); idle(3); press(K_B); idle(3); printf("after cancel: on=%d (want 0)\n", settings.shutoff_on);
+		press(K_A); idle(3); press(K_DOWN); press(K_RIGHT); for (int i = 0; i < 30; i++) press(K_DOWN); idle(2); snapshot("shutoff_picker_zero"); press(K_A); idle(3);
+		printf("zero-length timer: on=%d (want 0)\n", settings.shutoff_on);
+		press(K_A); idle(3); tap(PKT_MX, 80); tap(PKT_MX, 80); tap(PKT_HX, 80); tap(PKT_HX, 130); tap(84, 200); idle(3);
+		printf("touch set: on=%d min=%d (want 1, 92)\n", settings.shutoff_on, settings.shutoff_min);
+
+		// Countdown logic with a fake clock (minutes are simulated, not waited for).
+		{
+			uint64_t T = 1000000; settings.shutoff_on = true; settings.shutoff_min = 60;
+			sim.state = PL_PLAYING; strcpy(sim.id, "00000000000000bb"); sim.pos = 500;
+			app_lid(true, T);
+			app_lid(false, T + 1000);                       // lid closes
+			app_lid(false, T + 1000 + 59 * 60000);          // 59 min: still playing
+			printf("59 min: fired=%d state_playing=%d (want 0, 1)\n", app_shutoff_fired(), sim.state == PL_PLAYING);
+			app_lid(true, T + 1000 + 59 * 60000 + 500);     // opened and closed again: countdown restarts
+			app_lid(false, T + 1000 + 59 * 60000 + 1000);
+			app_lid(false, T + 1000 + 59 * 60000 + 1000 + 30 * 60000);
+			printf("reopened, +30 min: fired=%d (want 0)\n", app_shutoff_fired());
+			app_lid(false, T + 1000 + 59 * 60000 + 1000 + 60 * 60000);
+			printf("60 min after re-close: fired=%d paused=%d saved_pos=%d (want 1, 1, ~500)\n", app_shutoff_fired(), sim.state == PL_PAUSED, st_pos("00000000000000bb"));
+			app_lid(false, T + 9 * 3600000ULL);
+			printf("still closed hours later: fired=%d paused=%d (want 1, 1)\n", app_shutoff_fired(), sim.state == PL_PAUSED);
+			app_lid(true, T + 9 * 3600000ULL + 100); idle(3);
+			printf("lid opened: fired=%d paused=%d (want 0, 1)\n", app_shutoff_fired(), sim.state == PL_PAUSED); snapshot("shutoff_after_open");
+			// Disabled timer never fires; nor does an enabled one when nothing is playing.
+			settings.shutoff_on = false; sim.state = PL_PLAYING;
+			app_lid(false, T + 10 * 3600000ULL); app_lid(false, T + 20 * 3600000ULL);
+			printf("timer off: fired=%d (want 0)\n", app_shutoff_fired());
+			app_lid(true, T + 20 * 3600000ULL + 1);
+			settings.shutoff_on = true; sim.state = PL_PAUSED;
+			app_lid(false, T + 21 * 3600000ULL); app_lid(false, T + 30 * 3600000ULL);
+			printf("nothing playing: fired=%d (want 0)\n", app_shutoff_fired());
+			app_lid(true, T + 30 * 3600000ULL + 1);
+			settings.shutoff_on = false; sim.state = PL_STOPPED; idle(3);
+		}
 		press(K_DOWN); press(K_DOWN); press(K_DOWN); press(K_DOWN); press(K_A); idle(5); snapshot("about");
 		press(K_A); press(K_B);
 		// quit confirm while a download runs

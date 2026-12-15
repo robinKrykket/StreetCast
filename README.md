@@ -34,6 +34,9 @@ and please open an issue with a photo of any error (network errors end in a code
 - **Lid-closed listening**: with headphones plugged in, playback (and downloads) continue with
   the console shut and the screens off. Buttons are ignored while it is shut, so nothing skips
   in a pocket; you can opt in to keeping L and R active when closed in Settings.
+- **Auto shutoff** (bedtime timer): pick a duration with an hour / minute wheel in Settings.
+  Close the lid while listening and, when the time is up, playback pauses, downloads stop and
+  the console drops into normal sleep mode to save battery.
 - **Remembers your place** in every episode, and marks finished episodes as played.
 - **Search inside a list**: filter a podcast's episodes, or your downloads, by words in the
   title or description.
@@ -99,6 +102,15 @@ from being handed over to StreetPass so streams keep flowing. Close the lid with
 and playback pauses and the console sleeps as usual.
 
 The console stays awake while doing this, so the battery drains as if it were in use.
+
+### Auto shutoff
+
+Turn it on in **Settings > Auto shutoff** and set hours and minutes on the wheels (D-Pad or
+touch; **A** sets the timer, **X** turns it off). The countdown starts each time you close the
+lid and is forgotten when you open it, so every close starts a fresh timer. When it runs out
+during playback StreetCast saves your place, pauses the audio, stops downloads and lets the
+console go to sleep exactly as it would if you shut the lid in a game. Open the lid and press
+play to carry on; paused downloads resume by themselves.
 
 ## Where things are kept
 

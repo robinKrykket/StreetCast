@@ -15,6 +15,7 @@ static PlatMutex lock;
 static PlatThread thread;
 static bool thread_started;
 static volatile bool quit;
+static volatile bool paused; // auto shutoff: hold the queue
 static NetProgress prog;   // progress/cancel for the active transfer
 static char active_id[17]; // episode being transferred ("" if none)
 
@@ -38,7 +39,7 @@ static void dl_thread(void* arg)
 		Episode* ep = malloc(sizeof(Episode));
 		bool have = false;
 		plat_lock(&lock);
-		for (int i = 0; i < njobs && ep; i++) {
+		for (int i = 0; i < njobs && ep && !paused; i++) {
 			if (jobs[i].state == DJ_QUEUED) {
 				jobs[i].state = DJ_ACTIVE;
 				*ep = jobs[i].ep;
@@ -76,9 +77,10 @@ static void dl_thread(void* arg)
 				jobs[i].state = DJ_DONE;
 				jobs[i].now = jobs[i].total = prog.now;
 			} else {
-				// Keep the partial file: a retry continues where this stopped.
-				jobs[i].state = DJ_FAILED;
-				str_copy(jobs[i].err, sizeof(jobs[i].err), err);
+				// Keep the partial file: a retry continues where this stopped. A transfer that
+				// was interrupted by a pause simply goes back in the queue.
+				jobs[i].state = paused ? DJ_QUEUED : DJ_FAILED;
+				str_copy(jobs[i].err, sizeof(jobs[i].err), paused ? "" : err);
 			}
 		} else {
 			// The job was cancelled while it ran: leave nothing behind.
@@ -144,6 +146,14 @@ void dl_cancel(const char* id)
 			remove(part);
 		}
 	}
+	plat_unlock(&lock);
+}
+
+void dl_set_paused(bool p)
+{
+	plat_lock(&lock);
+	paused = p;
+	if (p && active_id[0]) prog.cancel = true; // stop the transfer in flight
 	plat_unlock(&lock);
 }
 

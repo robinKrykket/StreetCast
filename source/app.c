@@ -1055,21 +1055,190 @@ static void apply_theme(void)
 	if (dark != ui_is_dark()) ui_set_dark(dark);
 }
 
-#define SETTINGS_ROWS 6
+// --- auto shutoff -------------------------------------------------------------------------------
+//
+// A bedtime timer. The countdown starts when the lid closes and is forgotten when it opens, so
+// it restarts on every close. When it runs out while audio is playing, playback is paused (the
+// position is saved), downloads and any network task are stopped, and main.c stops refusing
+// the system's sleep request, so the console drops into ordinary sleep mode, the same low-power
+// state a game enters when you shut the lid. Nothing is polled or kept alive after that.
+
+static uint64_t lid_closed_at; // 0 while the lid is open
+static bool shutoff_fired;
+
+bool app_shutoff_fired(void) { return shutoff_fired; }
+
+void app_lid(bool open, uint64_t now)
+{
+	if (open) {
+		if (shutoff_fired) {
+			shutoff_fired = false;
+			dl_set_paused(false); // downloads carry on where they stopped
+			toast("Auto shutoff paused playback", NULL);
+		}
+		lid_closed_at = 0;
+		return;
+	}
+	if (!lid_closed_at) lid_closed_at = now ? now : 1;
+	if (shutoff_fired || !settings.shutoff_on || settings.shutoff_min <= 0) return;
+	if (now - lid_closed_at < (uint64_t)settings.shutoff_min * 60000ULL) return;
+	player_get(&pi);
+	if (pi.state != PL_PLAYING && pi.state != PL_LOADING) return; // nothing audible to shut off
+
+	shutoff_fired = true;
+	save_position();
+	player_set_paused(true);
+	store_flush();
+	dl_set_paused(true);
+	if (task.running) task.prog.cancel = true;
+}
+
+static void fmt_shutoff(int minutes, char* out, size_t cap)
+{
+	if (minutes >= 60) snprintf(out, cap, "%d h %02d min", minutes / 60, minutes % 60);
+	else snprintf(out, cap, "%d min", minutes);
+}
+
+// The hour / minute wheel picker.
+static struct {
+	bool open;
+	int h, m;
+	int col;            // focused wheel: 0 hours, 1 minutes
+	int drag_col;       // wheel being dragged, -1 if none
+	int drag_base;      // its value when the drag began
+} picker;
+
+#define PK_X 30
+#define PK_Y 16
+#define PK_W 260
+#define PK_H 208
+#define PK_WHEEL_Y (PK_Y + 54)
+#define PK_WHEEL_H 84
+#define PK_WHEEL_W 78
+#define PK_HX (BOT_W / 2 - 12 - PK_WHEEL_W)
+#define PK_MX (BOT_W / 2 + 12)
+#define PK_BTN_Y (PK_Y + 170)
+
+static void picker_show(void)
+{
+	int total = settings.shutoff_min > 0 ? settings.shutoff_min : 60;
+	memset(&picker, 0, sizeof(picker));
+	picker.open = true;
+	picker.h = total / 60;
+	picker.m = total % 60;
+	picker.col = picker.h == 0 ? 1 : 0;
+	picker.drag_col = -1;
+}
+
+static int wrap(int v, int n) { return ((v % n) + n) % n; }
+
+static void picker_commit(bool on)
+{
+	int total = picker.h * 60 + picker.m;
+	settings.shutoff_on = on && total > 0; // a zero-length timer means "off"
+	if (total > 0) settings.shutoff_min = total;
+	settings_touch();
+	store_flush();
+	picker.open = false;
+	if (settings.shutoff_on) {
+		char t[24];
+		fmt_shutoff(settings.shutoff_min, t, sizeof(t));
+		toast("Auto shutoff: %s after closing", t);
+	} else {
+		toast("Auto shutoff is off", NULL);
+	}
+}
+
+static void picker_input(void)
+{
+	const int nh = SHUTOFF_MAX_H + 1, nm = 60;
+	if (in.down & (K_LEFT | K_RIGHT)) picker.col ^= 1;
+	int* v = picker.col ? &picker.m : &picker.h;
+	int n = picker.col ? nm : nh;
+	// The larger value sits above the current one, so Up means "more".
+	if (in.repeat & K_UP) *v = wrap(*v + 1, n);
+	if (in.repeat & K_DOWN) *v = wrap(*v - 1, n);
+
+	// Touch: tap the value above or below to step to it, or drag a wheel to spin it.
+	if (in.down & K_TOUCH) {
+		picker.drag_col = -1;
+		if (in.ty >= PK_WHEEL_Y && in.ty < PK_WHEEL_Y + PK_WHEEL_H) {
+			if (in.tx >= PK_HX && in.tx < PK_HX + PK_WHEEL_W) picker.drag_col = 0;
+			else if (in.tx >= PK_MX && in.tx < PK_MX + PK_WHEEL_W) picker.drag_col = 1;
+		}
+		if (picker.drag_col >= 0) {
+			picker.col = picker.drag_col;
+			picker.drag_base = picker.drag_col ? picker.m : picker.h;
+		}
+	}
+	if (picker.drag_col >= 0 && t_active && t_drag) {
+		// Pulling down brings the larger values (above) into the middle.
+		int steps = (t_ly - t_sy) / 14;
+		if (picker.drag_col) picker.m = wrap(picker.drag_base + steps, nm);
+		else picker.h = wrap(picker.drag_base + steps, nh);
+	}
+	if (t_tap && picker.drag_col >= 0) {
+		int* tv = picker.drag_col ? &picker.m : &picker.h;
+		int tn = picker.drag_col ? nm : nh;
+		if (tap_y < PK_WHEEL_Y + PK_WHEEL_H / 3) *tv = wrap(*tv + 1, tn);
+		else if (tap_y >= PK_WHEEL_Y + PK_WHEEL_H * 2 / 3) *tv = wrap(*tv - 1, tn);
+	}
+	if (!t_active) picker.drag_col = -1;
+
+	if ((in.down & K_A) || tapped(PK_X + 14, PK_BTN_Y, 112, 28)) picker_commit(true);
+	else if ((in.down & K_X) || tapped(PK_X + PK_W - 126, PK_BTN_Y, 112, 28)) picker_commit(false);
+	else if (in.down & K_B) picker.open = false;
+}
+
+static void picker_wheel(float x, int value, int n, bool focus, const char* unit)
+{
+	char t[8];
+	ui_bubble(x, PK_WHEEL_Y, PK_WHEEL_W, PK_WHEEL_H, 16, focus, COL_BG_TOP);
+	float cx = x + PK_WHEEL_W / 2;
+	snprintf(t, sizeof(t), "%02d", wrap(value + 1, n));
+	ui_text_center(t, cx, PK_WHEEL_Y + 5, TS_BODY, COL_TEXT2);
+	gfx_rect(x + 12, PK_WHEEL_Y + 25, PK_WHEEL_W - 24, 1, COL_LINE);
+	snprintf(t, sizeof(t), "%02d", value);
+	ui_text_center(t, cx, PK_WHEEL_Y + 28, 0.9f, focus ? COL_GLOW : COL_BLUE);
+	gfx_rect(x + 12, PK_WHEEL_Y + 58, PK_WHEEL_W - 24, 1, COL_LINE);
+	snprintf(t, sizeof(t), "%02d", wrap(value - 1, n));
+	ui_text_center(t, cx, PK_WHEEL_Y + 62, TS_BODY, COL_TEXT2);
+	ui_text_center(unit, cx, PK_WHEEL_Y + PK_WHEEL_H + 5, TS_SMALL, COL_TEXT2);
+}
+
+static void picker_draw(void)
+{
+	gfx_rect(0, 0, BOT_W, SCREEN_H, COL_DIM);
+	ui_rrect(PK_X - 1, PK_Y - 1, PK_W + 2, PK_H + 2, 17, COL_BORDER);
+	ui_rrect(PK_X, PK_Y, PK_W, PK_H, 16, COL_BG_TOP);
+	ui_text_center("Auto shutoff", BOT_W / 2, PK_Y + 9, 0.55f, COL_TEXT);
+	ui_text_center("Stop this long after the lid closes", BOT_W / 2, PK_Y + 29, TS_SMALL, COL_TEXT2);
+	picker_wheel(PK_HX, picker.h, SHUTOFF_MAX_H + 1, picker.col == 0, "hours");
+	picker_wheel(PK_MX, picker.m, 60, picker.col == 1, "minutes");
+	gfx_circle(BOT_W / 2, PK_WHEEL_Y + 36, 2.5f, COL_TEXT2);
+	gfx_circle(BOT_W / 2, PK_WHEEL_Y + 50, 2.5f, COL_TEXT2);
+	ui_bubble(PK_X + 14, PK_BTN_Y, 112, 28, 14, false, COL_BG_TOP);
+	ui_text_center(G_A " Set timer", PK_X + 14 + 56, PK_BTN_Y + 6, TS_SMALL + 0.04f, COL_BLUE);
+	ui_bubble(PK_X + PK_W - 126, PK_BTN_Y, 112, 28, 14, false, COL_BG_TOP);
+	ui_text_center(G_X " Turn off", PK_X + PK_W - 126 + 56, PK_BTN_Y + 6, TS_SMALL + 0.04f, COL_TEXT);
+}
+
+#define SETTINGS_ROWS 7
 
 static void settings_input(void)
 {
 	int act = list_input(SCR_SETTINGS, SETTINGS_ROWS);
 	if (act == 0) settings.theme = (settings.theme + 1) % 3;
 	else if (act == 1) settings.lid_buttons = !settings.lid_buttons;
-	else if (act == 2) {
+	else if (act == 2) picker_show(); // saved when the picker is confirmed
+	else if (act == 3) {
 		settings.verify_tls = !settings.verify_tls;
 		net_verify_tls = settings.verify_tls;
-	} else if (act == 3) settings.skip_back = next_opt(skip_back_opts, 3, settings.skip_back);
-	else if (act == 4) settings.skip_fwd = next_opt(skip_fwd_opts, 4, settings.skip_fwd);
-	else if (act == 5)
+	} else if (act == 4) settings.skip_back = next_opt(skip_back_opts, 3, settings.skip_back);
+	else if (act == 5) settings.skip_fwd = next_opt(skip_fwd_opts, 4, settings.skip_fwd);
+	else if (act == 6)
 		msg("StreetCast " APP_VERSION, "A podcast player for Nintendo 3DS. Your podcasts and downloads live in /3ds/StreetCast on the SD card.");
-	if (act >= 0 && act < 5) {
+	if (act >= 0 && act < 6 && act != 2) {
 		apply_theme();
 		settings_touch();
 		store_flush();
@@ -1169,6 +1338,10 @@ bool app_update(const Input* input)
 		} else if (in.down & K_B) {
 			task.prog.cancel = true;
 		}
+		return !want_quit;
+	}
+	if (picker.open) {
+		picker_input();
 		return !want_quit;
 	}
 	if (menu.open) {
@@ -1531,15 +1704,17 @@ static void settings_draw(void)
 	char val[SETTINGS_ROWS][24];
 	snprintf(val[0], 24, "%s", settings.theme == THEME_DARK ? "Dark" : settings.theme == THEME_AUTO ? "Auto" : "Light");
 	snprintf(val[1], 24, "%s", settings.lid_buttons ? "On" : "Off");
-	snprintf(val[2], 24, "%s", settings.verify_tls ? "On" : "Off");
-	snprintf(val[3], 24, "%d seconds", settings.skip_back);
-	snprintf(val[4], 24, "%d seconds", settings.skip_fwd);
-	snprintf(val[5], 24, "v" APP_VERSION);
+	if (settings.shutoff_on) fmt_shutoff(settings.shutoff_min, val[2], 24);
+	else snprintf(val[2], 24, "Off");
+	snprintf(val[3], 24, "%s", settings.verify_tls ? "On" : "Off");
+	snprintf(val[4], 24, "%d seconds", settings.skip_back);
+	snprintf(val[5], 24, "%d seconds", settings.skip_fwd);
+	snprintf(val[6], 24, "v" APP_VERSION);
 	static const char* names[SETTINGS_ROWS] = {
-		"Theme", G_L " / " G_R " with lid closed", "Verify HTTPS", "Skip back (" G_L ")", "Skip forward (" G_R ")", "About StreetCast",
+		"Theme", G_L " / " G_R " with lid closed", "Auto shutoff", "Verify HTTPS", "Skip back (" G_L ")", "Skip forward (" G_R ")", "About StreetCast",
 	};
 	static const char* notes[SETTINGS_ROWS] = {
-		"Light, dark, or auto (dark from 5pm to 8am)", "Skip buttons keep working when shut",
+		"Light, dark, or auto (dark from 5pm to 8am)", "Skip buttons keep working when shut", "Sleep a set time after the lid closes",
 		"Turn off only if feeds fail with a security error", "How far the rewind button jumps",
 		"How far the forward button jumps", "Version and where your files are kept",
 	};
@@ -1596,6 +1771,7 @@ void app_draw_bottom(void)
 		ui_text_center("Closing StreetCast\xE2\x80\xA6", BOT_W / 2, 112, TS_BODY, COL_TEXT);
 		return;
 	}
+	if (picker.open) picker_draw();
 	if (menu.open) menu_draw();
 	if (task.running) busy_draw();
 }

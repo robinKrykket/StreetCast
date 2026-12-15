@@ -74,7 +74,12 @@ static void power_update(bool open)
 	// Lid shut without headphones: nothing would be audible, so pause (and let the console sleep).
 	if (!open && !phones && player_active()) player_set_paused(true);
 
-	bool want_awake = (player_active() && (open || phones)) || dl_busy() || app_task_busy();
+	// Auto shutoff: once its countdown (started when the lid closed) runs out, the app has
+	// paused audio and downloads, and from then until the lid opens nothing may keep the
+	// console awake. Allowing sleep with the lid shut puts it to sleep at once, which is where
+	// the battery saving comes from: Wi-Fi, CPU and audio hardware all power down.
+	app_lid(open, osGetTime());
+	bool want_awake = !app_shutoff_fired() && ((player_active() && (open || phones)) || dl_busy() || app_task_busy());
 	awake_set(want_awake);
 	if (awake_mode) screens_set_dark(!open);
 }
