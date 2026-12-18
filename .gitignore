@@ -2,6 +2,8 @@ build/
 *.elf
 *.smdh
 *.3dsx
+# The current build is kept in the repo: the install QR code downloads it.
+!/StreetCast.3dsx
 *.map
 tests/out/
 .DS_Store

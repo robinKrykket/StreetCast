@@ -59,9 +59,25 @@ and please open an issue with a photo of any error (network errors end in a code
 
 You need a 3DS with custom firmware (Luma3DS) and the Homebrew Launcher.
 
-1. Download `StreetCast.3dsx` from the [Releases](../../releases) page.
+### Option 1: scan the QR code with FBI
+
+<img src="docs/qr-install.png" alt="QR code that installs StreetCast through FBI" width="260">
+
+1. Connect the 3DS to Wi-Fi and open **FBI**.
+2. Choose **Remote Install > Scan QR Code** and point the camera at the code above.
+3. Confirm the install. FBI saves the app to `/3ds/StreetCast/StreetCast.3dsx`.
+4. Start StreetCast from the Homebrew Launcher.
+
+Scanning again later updates StreetCast to the newest build. If you installed an older copy
+by hand as `/3ds/StreetCast.3dsx`, delete that file so the Homebrew Launcher doesn't list two.
+
+### Option 2: copy the file yourself
+
+1. Download [`StreetCast.3dsx`](https://raw.githubusercontent.com/robinKrykket/StreetCast/main/StreetCast.3dsx).
 2. Copy it to the `/3ds/` folder on the SD card.
 3. Start it from the Homebrew Launcher.
+
+### After installing
 
 Sound needs the DSP firmware dump at `/3ds/dspfirm.cdc`. If StreetCast says sound isn't
 available, open the Rosalina menu (L + D-Pad Down + Select), choose
