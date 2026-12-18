@@ -33,7 +33,8 @@ and please open an issue with a photo of any error (network errors end in a code
   one at a time, show progress, and resume where they stopped.
 - **Lid-closed listening**: with headphones plugged in, playback (and downloads) continue with
   the console shut and the screens off. Buttons are ignored while it is shut, so nothing skips
-  in a pocket; you can opt in to keeping L and R active when closed in Settings.
+  in a pocket; in Settings you can give L and R a job when closed: skipping, or one of them as
+  a play / pause button.
 - **Auto shutoff** (bedtime timer): pick a duration with an hour / minute wheel in Settings.
   Close the lid while listening and, when the time is up, playback pauses, downloads stop and
   the console drops into normal sleep mode to save battery.
@@ -84,8 +85,19 @@ In a search, **B** clears it. START asks before quitting if downloads are runnin
 "Next episode" means the one listed below the playing episode in the list you started it from
 (the next older episode in a podcast, or the next item in Downloads).
 
-L and R do nothing while the lid is closed unless you turn on **Settings > L / R with lid
-closed**. With it on, the same presses and holds work on a closed console.
+L and R do nothing while the lid is closed unless you change **Settings > L + R while
+closed**, which cycles through:
+
+| Option | With the lid closed |
+| --- | --- |
+| No function (default) | L and R do nothing |
+| Scrub and skip | The same presses and holds as when open |
+| Right ⏯ | R pauses and resumes; L does nothing |
+| Left ⏯ | L pauses and resumes; R does nothing |
+
+A console paused with the button while shut stays awake, so the same button can start it
+again, until you resume, open the lid, or auto shutoff fires. With auto shutoff off, a console
+left paused this way keeps running on battery.
 
 ### Adding podcasts from a computer
 

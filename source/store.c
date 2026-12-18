@@ -343,7 +343,8 @@ static void settings_load(void)
 		else if (sscanf(line, "skip_back=%d", &v) == 1 && v >= 5 && v <= 120) settings.skip_back = v;
 		else if (sscanf(line, "skip_fwd=%d", &v) == 1 && v >= 5 && v <= 120) settings.skip_fwd = v;
 		else if (sscanf(line, "theme=%d", &v) == 1 && v >= THEME_LIGHT && v <= THEME_AUTO) settings.theme = v;
-		else if (sscanf(line, "lid_buttons=%d", &v) == 1) settings.lid_buttons = v != 0;
+		else if (sscanf(line, "lid_buttons=%d", &v) == 1) settings.lid_mode = v ? LID_SKIP : LID_NONE; // older versions
+		else if (sscanf(line, "lid_mode=%d", &v) == 1) settings.lid_mode = v >= LID_NONE && v <= LID_L_PAUSE ? v : LID_NONE;
 		else if (sscanf(line, "shutoff_on=%d", &v) == 1) settings.shutoff_on = v != 0;
 		else if (sscanf(line, "shutoff_min=%d", &v) == 1 && v >= 1 && v <= SHUTOFF_MAX_MIN) settings.shutoff_min = v;
 	}
@@ -355,8 +356,8 @@ static void settings_save(void)
 	char tmp[96], final[96];
 	FILE* f = open_tmp("settings.txt", tmp, final, sizeof(tmp));
 	if (!f) return;
-	fprintf(f, "verify_tls=%d\nskip_back=%d\nskip_fwd=%d\ntheme=%d\nlid_buttons=%d\nshutoff_on=%d\nshutoff_min=%d\n", settings.verify_tls ? 1 : 0,
-	        settings.skip_back, settings.skip_fwd, settings.theme, settings.lid_buttons ? 1 : 0, settings.shutoff_on ? 1 : 0, settings.shutoff_min);
+	fprintf(f, "verify_tls=%d\nskip_back=%d\nskip_fwd=%d\ntheme=%d\nlid_mode=%d\nshutoff_on=%d\nshutoff_min=%d\n", settings.verify_tls ? 1 : 0,
+	        settings.skip_back, settings.skip_fwd, settings.theme, settings.lid_mode, settings.shutoff_on ? 1 : 0, settings.shutoff_min);
 	commit_tmp(f, tmp, final);
 }
 

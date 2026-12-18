@@ -950,14 +950,34 @@ static void seek_rel(int delta)
 #define HOLD_RESTART_MS 3000
 #define HOLD_NEXT_MS 5000
 
-// L / R (only delivered while the lid is open): a press skips back / forward in the episode
-// straight away; keeping L down for 3 s returns to the start, keeping R down for 5 s moves on
-// to the next episode in the list.
+static uint64_t lid_closed_at; // 0 while the lid is open
+static bool hold_awake;        // see app_hold_awake
+
+// L / R: a press skips back / forward in the episode straight away; keeping L down for 3 s
+// returns to the start, keeping R down for 5 s moves on to the next episode in the list.
+// With the lid closed they do what Settings says: nothing (main.c then never delivers them),
+// the same skipping, or one of them becomes a play / pause button and the other does nothing.
 static void shoulder_keys(void)
 {
 	static uint64_t l_since, r_since; // when the current hold began (0 = not held)
 	static bool l_done, r_done;       // long-press action already fired for this hold
 	uint64_t now = plat_time_ms();
+
+	if (lid_closed_at && (settings.lid_mode == LID_R_PAUSE || settings.lid_mode == LID_L_PAUSE)) {
+		unsigned key = settings.lid_mode == LID_R_PAUSE ? K_R : K_L;
+		if ((in.down & key) && has_media()) {
+			player_get(&pi);
+			toggle_pause();
+			player_get(&pi);
+			hold_awake = pi.state == PL_PAUSED;
+			if (hold_awake) {
+				save_position();
+				store_flush();
+			}
+		}
+		l_since = r_since = 0;
+		return;
+	}
 
 	if (in.down & K_L) {
 		seek_rel(-settings.skip_back);
@@ -1063,10 +1083,10 @@ static void apply_theme(void)
 // the system's sleep request, so the console drops into ordinary sleep mode, the same low-power
 // state a game enters when you shut the lid. Nothing is polled or kept alive after that.
 
-static uint64_t lid_closed_at; // 0 while the lid is open
 static bool shutoff_fired;
 
 bool app_shutoff_fired(void) { return shutoff_fired; }
+bool app_hold_awake(void) { return hold_awake; }
 
 void app_lid(bool open, uint64_t now)
 {
@@ -1077,18 +1097,24 @@ void app_lid(bool open, uint64_t now)
 			toast("Auto shutoff paused playback", NULL);
 		}
 		lid_closed_at = 0;
+		hold_awake = false;
 		return;
 	}
 	if (!lid_closed_at) lid_closed_at = now ? now : 1;
 	if (shutoff_fired || !settings.shutoff_on || settings.shutoff_min <= 0) return;
 	if (now - lid_closed_at < (uint64_t)settings.shutoff_min * 60000ULL) return;
 	player_get(&pi);
-	if (pi.state != PL_PLAYING && pi.state != PL_LOADING) return; // nothing audible to shut off
+	bool audible = pi.state == PL_PLAYING || pi.state == PL_LOADING;
+	// Nothing audible to shut off, and not being kept awake by a button pause either.
+	if (!audible && !hold_awake) return;
 
 	shutoff_fired = true;
-	save_position();
-	player_set_paused(true);
-	store_flush();
+	hold_awake = false; // a forgotten, paused console is let go to sleep too
+	if (audible) {
+		save_position();
+		player_set_paused(true);
+		store_flush();
+	}
 	dl_set_paused(true);
 	if (task.running) task.prog.cancel = true;
 }
@@ -1229,7 +1255,7 @@ static void settings_input(void)
 {
 	int act = list_input(SCR_SETTINGS, SETTINGS_ROWS);
 	if (act == 0) settings.theme = (settings.theme + 1) % 3;
-	else if (act == 1) settings.lid_buttons = !settings.lid_buttons;
+	else if (act == 1) settings.lid_mode = (settings.lid_mode + 1) % 4;
 	else if (act == 2) picker_show(); // saved when the picker is confirmed
 	else if (act == 3) {
 		settings.verify_tls = !settings.verify_tls;
@@ -1703,7 +1729,8 @@ static void settings_draw(void)
 {
 	char val[SETTINGS_ROWS][24];
 	snprintf(val[0], 24, "%s", settings.theme == THEME_DARK ? "Dark" : settings.theme == THEME_AUTO ? "Auto" : "Light");
-	snprintf(val[1], 24, "%s", settings.lid_buttons ? "On" : "Off");
+	static const char* lid_modes[4] = {"No function", "Scrub and skip", "Right", "Left"};
+	snprintf(val[1], 24, "%s", lid_modes[settings.lid_mode & 3]);
 	if (settings.shutoff_on) fmt_shutoff(settings.shutoff_min, val[2], 24);
 	else snprintf(val[2], 24, "Off");
 	snprintf(val[3], 24, "%s", settings.verify_tls ? "On" : "Off");
@@ -1711,10 +1738,10 @@ static void settings_draw(void)
 	snprintf(val[5], 24, "%d seconds", settings.skip_fwd);
 	snprintf(val[6], 24, "v" APP_VERSION);
 	static const char* names[SETTINGS_ROWS] = {
-		"Theme", G_L " / " G_R " with lid closed", "Auto shutoff", "Verify HTTPS", "Skip back (" G_L ")", "Skip forward (" G_R ")", "About StreetCast",
+		"Theme", G_L " + " G_R " while closed", "Auto shutoff", "Verify HTTPS", "Skip back (" G_L ")", "Skip forward (" G_R ")", "About StreetCast",
 	};
 	static const char* notes[SETTINGS_ROWS] = {
-		"Light, dark, or auto (dark from 5pm to 8am)", "Skip buttons keep working when shut", "Sleep a set time after the lid closes",
+		"Light, dark, or auto (dark from 5pm to 8am)", "What the buttons do when shut", "Sleep a set time after the lid closes",
 		"Turn off only if feeds fail with a security error", "How far the rewind button jumps",
 		"How far the forward button jumps", "Version and where your files are kept",
 	};
@@ -1723,7 +1750,16 @@ static void settings_draw(void)
 		if (y < -500) continue;
 		ui_text(names[i], ROW_X + 14, y + 4, TS_BODY, COL_TEXT);
 		ui_text_fit(notes[i], ROW_X + 14, y + 21, ROW_W - 80, TS_SMALL - 0.02f, COL_TEXT2, 0);
-		ui_text_right(val[i], ROW_X + ROW_W - 14, y + 5, TS_BODY - 0.04f, COL_BLUE);
+		float vx = ROW_X + ROW_W - 14;
+		if (i == 1 && (settings.lid_mode == LID_R_PAUSE || settings.lid_mode == LID_L_PAUSE)) {
+			// "Right" / "Left" followed by a play-pause symbol (drawn: the system font has none).
+			vx -= 20;
+			gfx_tri(vx, y + 7, vx, y + 19, vx + 9, y + 13, COL_BLUE);
+			gfx_rect(vx + 12, y + 7, 3, 12, COL_BLUE);
+			gfx_rect(vx + 17, y + 7, 3, 12, COL_BLUE);
+			vx -= 6;
+		}
+		ui_text_right(val[i], vx, y + 5, TS_BODY - 0.04f, COL_BLUE);
 	}
 	list_scrollbar(SCR_SETTINGS, SETTINGS_ROWS);
 	draw_header("Settings");

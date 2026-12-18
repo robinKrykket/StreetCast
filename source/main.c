@@ -79,7 +79,9 @@ static void power_update(bool open)
 	// console awake. Allowing sleep with the lid shut puts it to sleep at once, which is where
 	// the battery saving comes from: Wi-Fi, CPU and audio hardware all power down.
 	app_lid(open, osGetTime());
-	bool want_awake = !app_shutoff_fired() && ((player_active() && (open || phones)) || dl_busy() || app_task_busy());
+	// Paused with a shoulder button while shut: stay awake so the same button can start it
+	// again (a sleeping console can't see it).
+	bool want_awake = !app_shutoff_fired() && ((player_active() && (open || phones)) || dl_busy() || app_task_busy() || (!open && app_hold_awake()));
 	awake_set(want_awake);
 	if (awake_mode) screens_set_dark(!open);
 }
@@ -167,7 +169,7 @@ int main(void)
 			// unless the user opted in to keeping the shoulder buttons (the only ones
 			// reachable on a closed console) active. The setting is read here every frame, so
 			// a change takes effect the next time the lid closes.
-			u32 mask = settings.lid_buttons ? (KEY_L | KEY_R | KEY_ZL | KEY_ZR) : 0;
+			u32 mask = settings.lid_mode != LID_NONE ? (KEY_L | KEY_R | KEY_ZL | KEY_ZR) : 0;
 			down &= mask; held &= mask; up &= mask; rep &= mask;
 		}
 		in.down = map_keys(down);

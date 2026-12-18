@@ -25,6 +25,8 @@ typedef struct {
 } DlEntry;
 
 enum { THEME_LIGHT = 0, THEME_DARK = 1, THEME_AUTO = 2 };
+// What L and R do while the lid is closed.
+enum { LID_NONE = 0, LID_SKIP = 1, LID_R_PAUSE = 2, LID_L_PAUSE = 3 };
 #define SHUTOFF_MAX_H 12
 #define SHUTOFF_MAX_MIN (SHUTOFF_MAX_H * 60 + 59)
 
@@ -32,7 +34,7 @@ typedef struct {
 	bool verify_tls;
 	int skip_back, skip_fwd; // seconds
 	int theme;               // THEME_LIGHT / THEME_DARK / THEME_AUTO
-	bool lid_buttons;        // opt-in: L / R keep working while the lid is closed
+	int lid_mode;            // LID_*: what L / R do while the lid is closed
 	bool shutoff_on;         // auto shutoff: stop everything some time after the lid closes
 	int shutoff_min;         // ...this many minutes after (1 .. SHUTOFF_MAX_MIN)
 } Settings;
