@@ -54,15 +54,21 @@ export APP_ICON := $(TOPDIR)/$(ICON)
 export _3DSXDEPS := $(OUTPUT).smdh
 export _3DSXFLAGS += --smdh=$(CURDIR)/$(TARGET).smdh --romfs=$(CURDIR)/$(ROMFS)
 
-.PHONY: all clean
+.PHONY: all clean cia
 
 all:
 	@mkdir -p $(BUILD)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
+# Installable HOME-menu title with banner and chime. Needs makerom and bannertool on the PATH.
+cia: all
+	bannertool makebanner -i cia/banner.png -a cia/jingle.wav -o $(BUILD)/banner.bnr
+	makerom -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf cia/$(TARGET).rsf \
+		-icon $(TARGET).smdh -banner $(BUILD)/banner.bnr -exefslogo -target t
+
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf
+	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).cia
 
 #---------------------------------------------------------------------------------
 else
