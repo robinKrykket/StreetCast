@@ -26,7 +26,7 @@ typedef struct {
 
 enum { THEME_LIGHT = 0, THEME_DARK = 1, THEME_AUTO = 2 };
 // What L and R do while the lid is closed.
-enum { LID_NONE = 0, LID_SKIP = 1, LID_R_PAUSE = 2, LID_L_PAUSE = 3 };
+enum { LID_NONE = 0, LID_SKIP = 1, LID_BOTH_PAUSE = 2 }; // 3 was "left pauses" in older versions
 #define SHUTOFF_MAX_H 12
 #define SHUTOFF_MAX_MIN (SHUTOFF_MAX_H * 60 + 59)
 

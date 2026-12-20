@@ -344,7 +344,7 @@ static void settings_load(void)
 		else if (sscanf(line, "skip_fwd=%d", &v) == 1 && v >= 5 && v <= 120) settings.skip_fwd = v;
 		else if (sscanf(line, "theme=%d", &v) == 1 && v >= THEME_LIGHT && v <= THEME_AUTO) settings.theme = v;
 		else if (sscanf(line, "lid_buttons=%d", &v) == 1) settings.lid_mode = v ? LID_SKIP : LID_NONE; // older versions
-		else if (sscanf(line, "lid_mode=%d", &v) == 1) settings.lid_mode = v >= LID_NONE && v <= LID_L_PAUSE ? v : LID_NONE;
+		else if (sscanf(line, "lid_mode=%d", &v) == 1) settings.lid_mode = v == 3 ? LID_BOTH_PAUSE : v >= LID_NONE && v <= LID_BOTH_PAUSE ? v : LID_NONE; // 2 / 3 were right / left alone
 		else if (sscanf(line, "shutoff_on=%d", &v) == 1) settings.shutoff_on = v != 0;
 		else if (sscanf(line, "shutoff_min=%d", &v) == 1 && v >= 1 && v <= SHUTOFF_MAX_MIN) settings.shutoff_min = v;
 	}

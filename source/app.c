@@ -14,7 +14,7 @@
 #include "ui.h"
 #include "util.h"
 
-#define APP_VERSION "1.0"
+#define APP_VERSION "1.1"
 // Scrim drawn behind message boxes and overlays.
 #define COL_DIM (ui_is_dark() ? 0x000000A8u : 0x26323F8Cu)
 
@@ -956,16 +956,22 @@ static bool hold_awake;        // see app_hold_awake
 // L / R: a press skips back / forward in the episode straight away; keeping L down for 3 s
 // returns to the start, keeping R down for 5 s moves on to the next episode in the list.
 // With the lid closed they do what Settings says: nothing (main.c then never delivers them),
-// the same skipping, or one of them becomes a play / pause button and the other does nothing.
+// the same skipping, or pressing both together plays / pauses (one alone does nothing: a single
+// button gets pressed by accident in a pocket).
 static void shoulder_keys(void)
 {
 	static uint64_t l_since, r_since; // when the current hold began (0 = not held)
 	static bool l_done, r_done;       // long-press action already fired for this hold
 	uint64_t now = plat_time_ms();
 
-	if (lid_closed_at && (settings.lid_mode == LID_R_PAUSE || settings.lid_mode == LID_L_PAUSE)) {
-		unsigned key = settings.lid_mode == LID_R_PAUSE ? K_R : K_L;
-		if ((in.down & key) && has_media()) {
+	if (lid_closed_at && settings.lid_mode == LID_BOTH_PAUSE) {
+		// Fires once per squeeze; both buttons must be let go before it can fire again.
+		static bool armed = true;
+		bool both = (in.held & K_L) && (in.held & K_R);
+		bool fire = both && armed;
+		if (both) armed = false;
+		else if (!(in.held & (K_L | K_R))) armed = true;
+		if (fire && has_media()) {
 			player_get(&pi);
 			toggle_pause();
 			player_get(&pi);
@@ -1255,7 +1261,7 @@ static void settings_input(void)
 {
 	int act = list_input(SCR_SETTINGS, SETTINGS_ROWS);
 	if (act == 0) settings.theme = (settings.theme + 1) % 3;
-	else if (act == 1) settings.lid_mode = (settings.lid_mode + 1) % 4;
+	else if (act == 1) settings.lid_mode = (settings.lid_mode + 1) % 3;
 	else if (act == 2) picker_show(); // saved when the picker is confirmed
 	else if (act == 3) {
 		settings.verify_tls = !settings.verify_tls;
@@ -1729,8 +1735,8 @@ static void settings_draw(void)
 {
 	char val[SETTINGS_ROWS][24];
 	snprintf(val[0], 24, "%s", settings.theme == THEME_DARK ? "Dark" : settings.theme == THEME_AUTO ? "Auto" : "Light");
-	static const char* lid_modes[4] = {"No function", "Scrub and skip", "Right", "Left"};
-	snprintf(val[1], 24, "%s", lid_modes[settings.lid_mode & 3]);
+	static const char* lid_modes[3] = {"No function", "Scrub and skip", "Both together"};
+	snprintf(val[1], 24, "%s", lid_modes[settings.lid_mode % 3]);
 	if (settings.shutoff_on) fmt_shutoff(settings.shutoff_min, val[2], 24);
 	else snprintf(val[2], 24, "Off");
 	snprintf(val[3], 24, "%s", settings.verify_tls ? "On" : "Off");
@@ -1751,8 +1757,8 @@ static void settings_draw(void)
 		ui_text(names[i], ROW_X + 14, y + 4, TS_BODY, COL_TEXT);
 		ui_text_fit(notes[i], ROW_X + 14, y + 21, ROW_W - 80, TS_SMALL - 0.02f, COL_TEXT2, 0);
 		float vx = ROW_X + ROW_W - 14;
-		if (i == 1 && (settings.lid_mode == LID_R_PAUSE || settings.lid_mode == LID_L_PAUSE)) {
-			// "Right" / "Left" followed by a play-pause symbol (drawn: the system font has none).
+		if (i == 1 && settings.lid_mode == LID_BOTH_PAUSE) {
+			// "Both together" followed by a play-pause symbol (drawn: the system font has none).
 			vx -= 20;
 			gfx_tri(vx, y + 7, vx, y + 19, vx + 9, y + 13, COL_BLUE);
 			gfx_rect(vx + 12, y + 7, 3, 12, COL_BLUE);

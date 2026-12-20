@@ -258,8 +258,8 @@ int main(int argc, char** argv)
 		press(K_B); press(K_B); idle(3); press(K_DOWN); press(K_DOWN); press(K_A); idle(5);
 		settings.theme = THEME_LIGHT; fake_hour = 12; idle(70);
 		press(K_DOWN); press(K_A); idle(5); printf("lid_mode=%d (want 1, scrub and skip)\n", settings.lid_mode); snapshot("settings_lid_buttons");
-		press(K_A); idle(3); printf("lid_mode=%d (want 2, right play/pause)\n", settings.lid_mode); snapshot("settings_lid_right_pause");
-		press(K_A); press(K_A); idle(3); printf("lid_mode=%d (want 0, wraps to no function)\n", settings.lid_mode); press(K_A); idle(3);
+		press(K_A); idle(3); printf("lid_mode=%d (want 2, both together play/pause)\n", settings.lid_mode); snapshot("settings_lid_both_pause");
+		press(K_A); idle(3); printf("lid_mode=%d (want 0, wraps to no function)\n", settings.lid_mode); press(K_A); idle(3);
 		// Auto shutoff picker (row 2): default 1 h 00, set 1 h 30 with the wheels, then turn off, then set again.
 		press(K_DOWN); press(K_A); idle(5); snapshot("shutoff_picker");
 		press(K_RIGHT); for (int i = 0; i < 30; i++) press(K_UP); idle(3); snapshot("shutoff_picker_130");
@@ -306,13 +306,14 @@ int main(int argc, char** argv)
 				settings.lid_mode = LID_SKIP; press(K_R);
 				printf("closed, scrub and skip: R skipped=%d (want 1)\n", sim.pos > 300 + settings.skip_fwd - 2);
 				double p0 = sim.pos;
-				settings.lid_mode = LID_R_PAUSE; press(K_L);
-				printf("right play/pause: L ignored=%d (want 1)\n", sim.state == PL_PLAYING && sim.pos - p0 < 2);
-				press(K_R); printf("right play/pause: R paused=%d held_awake=%d (want 1, 1)\n", sim.state == PL_PAUSED, app_hold_awake());
-				press(K_R); printf("right play/pause: R resumed=%d held_awake=%d (want 1, 0)\n", sim.state == PL_PLAYING, app_hold_awake());
-				settings.lid_mode = LID_L_PAUSE; press(K_R);
-				printf("left play/pause: R ignored=%d (want 1)\n", sim.state == PL_PLAYING);
-				press(K_L); printf("left play/pause: L paused=%d held_awake=%d (want 1, 1)\n", sim.state == PL_PAUSED, app_hold_awake());
+				settings.lid_mode = LID_BOTH_PAUSE; press(K_L);
+				printf("both play/pause: L alone ignored=%d (want 1)\n", sim.state == PL_PLAYING && sim.pos - p0 < 2);
+				press(K_R); printf("both play/pause: R alone ignored=%d (want 1)\n", sim.state == PL_PLAYING && sim.pos - p0 < 2);
+				press(K_L | K_R); printf("both play/pause: L+R paused=%d held_awake=%d (want 1, 1)\n", sim.state == PL_PAUSED, app_hold_awake());
+				press(K_L | K_R); printf("both play/pause: L+R resumed=%d held_awake=%d (want 1, 0)\n", sim.state == PL_PLAYING, app_hold_awake());
+				for (int k = 0; k < 90; k++) frame(K_L | K_R);
+				frame(K_L); frame(K_L | K_R); frame(0);
+				printf("both play/pause: long squeeze, one button re-pressed: paused=%d held_awake=%d (want 1, 1)\n", sim.state == PL_PAUSED, app_hold_awake());
 				app_lid(false, C + 3 * 3600000ULL);
 				printf("paused 3 h, no auto shutoff: held_awake=%d fired=%d (want 1, 0)\n", app_hold_awake(), app_shutoff_fired());
 				settings.shutoff_on = true; settings.shutoff_min = 60; app_lid(false, C + 4 * 3600000ULL);

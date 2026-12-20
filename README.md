@@ -33,8 +33,8 @@ and please open an issue with a photo of any error (network errors end in a code
   one at a time, show progress, and resume where they stopped.
 - **Lid-closed listening**: with headphones plugged in, playback (and downloads) continue with
   the console shut and the screens off. Buttons are ignored while it is shut, so nothing skips
-  in a pocket; in Settings you can give L and R a job when closed: skipping, or one of them as
-  a play / pause button.
+  in a pocket; in Settings you can give L and R a job when closed: skipping, or both pressed
+  together as play / pause.
 - **Auto shutoff** (bedtime timer): pick a duration with an hour / minute wheel in Settings.
   Close the lid while listening and, when the time is up, playback pauses, downloads stop and
   the console drops into normal sleep mode to save battery.
@@ -109,10 +109,9 @@ closed**, which cycles through:
 | --- | --- |
 | No function (default) | L and R do nothing |
 | Scrub and skip | The same presses and holds as when open |
-| Right ⏯ | R pauses and resumes; L does nothing |
-| Left ⏯ | L pauses and resumes; R does nothing |
+| Both together ⏯ | Pressing L and R at the same time pauses and resumes; one alone does nothing |
 
-A console paused with the button while shut stays awake, so the same button can start it
+A console paused this way while shut stays awake, so the same press can start it
 again, until you resume, open the lid, or auto shutoff fires. With auto shutoff off, a console
 left paused this way keeps running on battery.
 
