@@ -28,3 +28,8 @@ void player_seek(double sec);
 void player_get(PlInfo* out);
 // True while audio is (or is about to be) audible: used for the sleep/lid policy.
 bool player_active(void);
+// Playback speed, 1.0 (normal) to 2.0, without changing the pitch. Works for files and streams
+// (a stream is simply read faster). Takes effect within a second.
+void player_set_speed(float tempo);
+// Volume boost, 100 (normal) to 200 percent. Applies to audio decoded from now on.
+void player_set_boost(int percent);

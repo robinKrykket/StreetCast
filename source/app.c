@@ -14,7 +14,7 @@
 #include "ui.h"
 #include "util.h"
 
-#define APP_VERSION "1.1"
+#define APP_VERSION "1.2"
 // Scrim drawn behind message boxes and overlays.
 #define COL_DIM (ui_is_dark() ? 0x000000A8u : 0x26323F8Cu)
 
@@ -49,7 +49,7 @@ static int nresults;
 static PlInfo pi;
 static PlState last_state = PL_STOPPED;
 static char last_id[17];
-static int player_focus = 1;
+static int player_focus = 2; // speed, skip back, play / pause, skip forward, boost
 static bool scrubbing;
 static float scrub_frac;
 
@@ -1022,6 +1022,128 @@ static void stop_playback(void)
 #define SCRUB_W 272
 #define SCRUB_Y 98
 
+// The row of buttons under the progress bar: speed, skip back, play / pause, skip forward, boost.
+static const struct { float x, y, w, h; } pbtn[5] = {
+	{8, 145, 46, 44}, {62, 140, 58, 54}, {124, 134, 72, 66}, {200, 140, 58, 54}, {266, 145, 46, 44},
+};
+
+// --- slider sheet: playback speed and volume boost ----------------------------------------------
+// Both are a value from 100 to 200 percent with the same slider and the same four shortcuts.
+
+enum { SL_NONE, SL_SPEED, SL_BOOST };
+static struct {
+	int mode;
+	bool drag;
+} slider;
+
+#define SL_X 30
+#define SL_Y 34
+#define SL_W 260
+#define SL_H 172
+#define SL_TRACK_X 62
+#define SL_TRACK_W 196
+#define SL_TRACK_Y (SL_Y + 82)
+#define SL_PRESET_Y (SL_Y + 110)
+static const int slider_presets[4] = {100, 125, 150, 200};
+static float preset_x(int i) { return SL_X + 14 + (float)i * 60; }
+
+// "1x", "1.5x", "1.25x"
+static void fmt_speed(int pct, char* out, size_t cap)
+{
+	if (pct % 100 == 0) snprintf(out, cap, "%dx", pct / 100);
+	else if (pct % 10 == 0) snprintf(out, cap, "%d.%dx", pct / 100, pct % 100 / 10);
+	else snprintf(out, cap, "%d.%02dx", pct / 100, pct % 100);
+}
+
+static int slider_value(void) { return slider.mode == SL_SPEED ? settings.speed : settings.boost; }
+
+static void slider_fmt(int v, char* out, size_t cap)
+{
+	if (slider.mode == SL_SPEED) fmt_speed(v, out, cap);
+	else snprintf(out, cap, "%d%%", v);
+}
+
+static void slider_set(int v)
+{
+	if (v < 100) v = 100;
+	if (v > 200) v = 200;
+	if (v == slider_value()) return;
+	if (slider.mode == SL_SPEED) {
+		settings.speed = v;
+		player_set_speed((float)v / 100.0f);
+	} else {
+		settings.boost = v;
+		player_set_boost(v);
+	}
+	settings_touch();
+}
+
+static void slider_show(int mode)
+{
+	slider.mode = mode;
+	slider.drag = false;
+}
+
+static void slider_close(void)
+{
+	slider.mode = SL_NONE;
+	slider.drag = false;
+	store_flush();
+}
+
+static void slider_input(void)
+{
+	// The slider moves in steps of 5 percent (0.05x).
+	if (in.repeat & K_RIGHT) slider_set(slider_value() + 5);
+	if (in.repeat & K_LEFT) slider_set(slider_value() - 5);
+	if (in.down & K_UP) slider_set(200);
+	if (in.down & K_DOWN) slider_set(100);
+
+	if ((in.down & K_TOUCH) && in.ty >= SL_TRACK_Y - 16 && in.ty <= SL_TRACK_Y + 20 && in.tx >= SL_X + 6 && in.tx < SL_X + SL_W - 6) slider.drag = true;
+	if (slider.drag) {
+		if (t_active) {
+			float f = ((float)t_lx - SL_TRACK_X) / SL_TRACK_W;
+			if (f < 0) f = 0;
+			if (f > 1) f = 1;
+			slider_set(100 + (int)(f * 20 + 0.5f) * 5);
+		} else {
+			slider.drag = false;
+		}
+		return;
+	}
+	for (int i = 0; i < 4; i++)
+		if (tapped(preset_x(i), SL_PRESET_Y, 52, 28)) slider_set(slider_presets[i]);
+	bool outside = t_tap && !(tap_x >= SL_X && tap_x < SL_X + SL_W && tap_y >= SL_Y && tap_y < SL_Y + SL_H);
+	if ((in.down & (K_A | K_B)) || outside) slider_close();
+}
+
+static void slider_draw(void)
+{
+	gfx_rect(0, 0, BOT_W, SCREEN_H, COL_DIM);
+	ui_rrect(SL_X - 1, SL_Y - 1, SL_W + 2, SL_H + 2, 17, COL_BORDER);
+	ui_rrect(SL_X, SL_Y, SL_W, SL_H, 16, COL_BG_TOP);
+	ui_text_center(slider.mode == SL_SPEED ? "Playback speed" : "Volume boost", BOT_W / 2, SL_Y + 9, 0.55f, COL_TEXT);
+	char t[24];
+	slider_fmt(slider_value(), t, sizeof(t));
+	ui_text_center(t, BOT_W / 2, SL_Y + 32, 0.95f, COL_BLUE);
+
+	ui_progress(SL_TRACK_X, SL_TRACK_Y, SL_TRACK_W, 6, (float)(slider_value() - 100) / 100.0f, true, COL_BG_TOP);
+	slider_fmt(100, t, sizeof(t));
+	ui_text_right(t, SL_TRACK_X - 12, SL_TRACK_Y - 5, TS_SMALL - 0.04f, COL_TEXT2);
+	slider_fmt(200, t, sizeof(t));
+	ui_text(t, SL_TRACK_X + SL_TRACK_W + 12, SL_TRACK_Y - 5, TS_SMALL - 0.04f, COL_TEXT2);
+
+	for (int i = 0; i < 4; i++) {
+		bool on = slider_value() == slider_presets[i];
+		ui_bubble(preset_x(i), SL_PRESET_Y, 52, 28, 14, on, COL_BG_TOP);
+		slider_fmt(slider_presets[i], t, sizeof(t));
+		ui_text_center(t, preset_x(i) + 26, SL_PRESET_Y + 6, TS_SMALL + 0.02f, on ? COL_BLUE : COL_TEXT);
+	}
+	ui_text_center(slider.mode == SL_SPEED ? G_DPAD " Adjust   " G_A " Done      The pitch stays the same"
+	                                       : G_DPAD " Adjust   " G_A " Done      For quiet recordings",
+	               BOT_W / 2, SL_Y + SL_H - 22, TS_SMALL - 0.06f, COL_TEXT2);
+}
+
 static void player_input(void)
 {
 	if (!has_media()) {
@@ -1029,15 +1151,17 @@ static void player_input(void)
 		return;
 	}
 	if (in.down & K_LEFT) player_focus = player_focus > 0 ? player_focus - 1 : 0;
-	if (in.down & K_RIGHT) player_focus = player_focus < 2 ? player_focus + 1 : 2;
+	if (in.down & K_RIGHT) player_focus = player_focus < 4 ? player_focus + 1 : 4;
 	int act = -1;
 	if (in.down & K_A) act = player_focus;
-	if (tapped(30, 140, 72, 54)) act = player_focus = 0;
-	if (tapped(120, 134, 80, 66)) act = player_focus = 1;
-	if (tapped(218, 140, 72, 54)) act = player_focus = 2;
-	if (act == 0) seek_rel(-settings.skip_back);
-	else if (act == 1) toggle_pause();
-	else if (act == 2) seek_rel(settings.skip_fwd);
+	for (int i = 0; i < 5; i++)
+		if (tapped(pbtn[i].x, pbtn[i].y, pbtn[i].w, pbtn[i].h)) act = player_focus = i;
+	if (act == 0) slider_show(SL_SPEED);
+	else if (act == 1) seek_rel(-settings.skip_back);
+	else if (act == 2) toggle_pause();
+	else if (act == 3) seek_rel(settings.skip_fwd);
+	else if (act == 4) slider_show(SL_BOOST);
+	if (slider.mode) return;
 
 	// Drag (or tap) on the progress bar to scrub.
 	if (t_active && t_sy >= SCRUB_Y - 14 && t_sy <= SCRUB_Y + 22) {
@@ -1376,6 +1500,11 @@ bool app_update(const Input* input)
 		picker_input();
 		return !want_quit;
 	}
+	if (slider.mode) {
+		if (!has_media() || cur_screen() != SCR_PLAYER) slider_close();
+		else slider_input();
+		return !want_quit;
+	}
 	if (menu.open) {
 		menu_input();
 		return !want_quit;
@@ -1415,6 +1544,8 @@ void app_init(bool sound)
 {
 	sound_ok = sound;
 	net_verify_tls = settings.verify_tls;
+	player_set_speed((float)settings.speed / 100.0f);
+	player_set_boost(settings.boost);
 	apply_theme();
 	stack[0] = SCR_HOME;
 	depth = 0;
@@ -1711,21 +1842,32 @@ static void player_draw(void)
 	ui_text_center(state_label(), BOT_W / 2, SCRUB_Y + 14, TS_SMALL, pi.buffering || pi.state == PL_LOADING ? COL_BLUE : COL_TEXT2);
 
 	char lab[12];
-	bool f0 = player_focus == 0, f1 = player_focus == 1, f2 = player_focus == 2;
-	ui_bubble(30, 140, 72, 54, 20, f0, COL_BG);
-	ui_icon(IC_BACK15, 66, 160, 22, f0 ? COL_GLOW : COL_BLUE, COL_WHITE);
+	bool f0 = player_focus == 1, f1 = player_focus == 2, f2 = player_focus == 3;
+	ui_bubble(pbtn[1].x, pbtn[1].y, pbtn[1].w, pbtn[1].h, 20, f0, COL_BG);
+	ui_icon(IC_BACK15, 91, 160, 22, f0 ? COL_GLOW : COL_BLUE, COL_WHITE);
 	snprintf(lab, sizeof(lab), "%ds", settings.skip_back);
-	ui_text_center(lab, 66, 174, TS_SMALL, COL_TEXT2);
+	ui_text_center(lab, 91, 174, TS_SMALL, COL_TEXT2);
 
-	ui_bubble(120, 134, 80, 66, 33, f1, COL_BG);
+	ui_bubble(pbtn[2].x, pbtn[2].y, pbtn[2].w, pbtn[2].h, 33, f1, COL_BG);
 	bool show_pause = pi.state == PL_PLAYING || pi.state == PL_LOADING;
 	if (pi.state == PL_LOADING || pi.buffering) ui_spinner(160, 167, 15, COL_WHITE);
 	else ui_icon(show_pause ? IC_PAUSE : IC_PLAY, 160, 167, 30, f1 ? COL_GLOW : COL_BLUE, COL_WHITE);
 
-	ui_bubble(218, 140, 72, 54, 20, f2, COL_BG);
-	ui_icon(IC_FWD30, 254, 160, 22, f2 ? COL_GLOW : COL_BLUE, COL_WHITE);
+	ui_bubble(pbtn[3].x, pbtn[3].y, pbtn[3].w, pbtn[3].h, 20, f2, COL_BG);
+	ui_icon(IC_FWD30, 229, 160, 22, f2 ? COL_GLOW : COL_BLUE, COL_WHITE);
 	snprintf(lab, sizeof(lab), "%ds", settings.skip_fwd);
-	ui_text_center(lab, 254, 174, TS_SMALL, COL_TEXT2);
+	ui_text_center(lab, 229, 174, TS_SMALL, COL_TEXT2);
+
+	// Speed and boost, at the two ends. The value is blue while it is not the normal one.
+	for (int k = 0; k < 2; k++) {
+		int i = k ? 4 : 0, v = k ? settings.boost : settings.speed;
+		float cx = pbtn[i].x + pbtn[i].w / 2;
+		ui_bubble(pbtn[i].x, pbtn[i].y, pbtn[i].w, pbtn[i].h, 16, player_focus == i, COL_BG);
+		if (k) snprintf(lab, sizeof(lab), "%d%%", v);
+		else fmt_speed(v, lab, sizeof(lab));
+		ui_text_center(lab, cx, pbtn[i].y + 7, TS_SMALL, v != 100 || player_focus == i ? COL_BLUE : COL_TEXT);
+		ui_text_center(k ? "Boost" : "Speed", cx, pbtn[i].y + 23, TS_SMALL - 0.08f, COL_TEXT2);
+	}
 
 	draw_header("Now Playing");
 	draw_footer(G_A " Select   " G_L G_R " Skip (hold: start / next)   " G_X " Stop");
@@ -1814,6 +1956,7 @@ void app_draw_bottom(void)
 		return;
 	}
 	if (picker.open) picker_draw();
+	if (slider.mode) slider_draw();
 	if (menu.open) menu_draw();
 	if (task.running) busy_draw();
 }

@@ -98,6 +98,9 @@ void player_play(const char* src, bool stream, const char* id, const char* title
 void player_stop(void) { sim.state = PL_STOPPED; }
 void player_set_paused(bool p) { if (sim.state == PL_PLAYING || sim.state == PL_PAUSED) sim.state = p ? PL_PAUSED : PL_PLAYING; }
 void player_seek(double s) { if (s < 0) s = 0; sim.pos = s; printf("    [player] seek %.0f\n", s); }
+static float sim_speed = 1; static int sim_boost = 100;
+void player_set_speed(float t) { sim_speed = t; }
+void player_set_boost(int p) { sim_boost = p; }
 void player_get(PlInfo* o) { if (sim.state == PL_PLAYING) sim.pos += 1.0 / 60; *o = sim; }
 bool player_active(void) { return sim.state == PL_PLAYING; }
 
@@ -233,6 +236,25 @@ int main(int argc, char** argv)
 		}
 		press(K_A); idle(5); snapshot("download_menu");
 		press(K_A); idle(20); snapshot("player_file");
+		{
+			// Speed and boost: the two end buttons of the player row, each opening a slider.
+			press(K_LEFT); press(K_LEFT); press(K_A); idle(5); snapshot("player_speed_sheet");
+			press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); idle(3);
+			printf("speed: dpad right x3 -> %d (want 115), player %.2f (want 1.15)\n", settings.speed, sim_speed);
+			tap(30 + 14 + 2 * 60 + 20, 34 + 110 + 10); idle(3);
+			printf("speed: 1.5x shortcut -> %d (want 150), player %.2f (want 1.50)\n", settings.speed, sim_speed);
+			{ Input in = {0}; in.down = in.held = K_TOUCH; in.tx = 62; in.ty = 34 + 84; app_update(&in); in.down = 0; in.tx = 62 + 196; app_update(&in); app_update(&in); memset(&in, 0, sizeof(in)); app_update(&in); }
+			printf("speed: dragged to the end -> %d (want 200)\n", settings.speed); snapshot("player_speed_2x");
+			press(K_DOWN); press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); idle(2);
+			press(K_A); idle(3);
+			printf("speed: closed at %d (want 125), playing=%d (want 1)\n", settings.speed, sim.state == PL_PLAYING);
+			press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); press(K_RIGHT); press(K_A); idle(5);
+			press(K_UP); press(K_LEFT); idle(3); snapshot("player_boost_sheet");
+			printf("boost: -> %d (want 195), player %d (want 195)\n", settings.boost, sim_boost);
+			tap(5, 5); idle(3); snapshot("player_speed_boost_set");
+			printf("boost: closed by tapping outside, still on the player=%d (want 1)\n", sim.state == PL_PLAYING);
+			press(K_LEFT); press(K_LEFT); idle(2);
+		}
 		press(K_R); press(K_R); idle(600); press(K_A); idle(10); snapshot("player_paused");
 		press(K_B); idle(5); press(K_B); idle(5); snapshot("home_with_mini");
 		press(K_UP); press(K_LEFT); press(K_A); idle(5); press(K_A); idle(10);

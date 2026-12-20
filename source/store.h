@@ -37,6 +37,8 @@ typedef struct {
 	int lid_mode;            // LID_*: what L / R do while the lid is closed
 	bool shutoff_on;         // auto shutoff: stop everything some time after the lid closes
 	int shutoff_min;         // ...this many minutes after (1 .. SHUTOFF_MAX_MIN)
+	int speed;               // playback speed in percent, 100 .. 200
+	int boost;               // volume boost in percent, 100 .. 200
 } Settings;
 
 extern Sub subs[MAX_SUBS];

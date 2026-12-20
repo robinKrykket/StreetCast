@@ -1,5 +1,7 @@
 # StreetCast
 
+<img src="docs/banner.png" alt="StreetCast banner: a wireframe globe and angular neon blue lettering on black" width="512">
+
 A podcast player for the Nintendo 3DS, in the style of the Wii and 3DS system menus: white
 bubbly buttons with a glowing blue outline. Subscribe to RSS feeds, stream episodes, or
 download them to the SD card, and keep listening with the lid shut. The name is a nod to
@@ -35,6 +37,8 @@ and please open an issue with a photo of any error (network errors end in a code
   the console shut and the screens off. Buttons are ignored while it is shut, so nothing skips
   in a pocket; in Settings you can give L and R a job when closed: skipping, or both pressed
   together as play / pause.
+- **Playback speed** from 1x to 2x without changing the pitch, and a **volume boost** up to
+  200% for quiet recordings. Both work for streams and downloads, and are remembered.
 - **Auto shutoff** (bedtime timer): pick a duration with an hour / minute wheel in Settings.
   Close the lid while listening and, when the time is up, playback pauses, downloads stop and
   the console drops into normal sleep mode to save battery.
@@ -95,7 +99,7 @@ breaks secure (HTTPS) connections.
 | My Podcasts | **A** open, **X** update all, **Y** options (update / unsubscribe) |
 | Episode list | **A** options (stream, download, mark played), **X** check for new episodes, **Y** search |
 | Downloads | **A** options (play, delete, cancel), **Y** search |
-| Now Playing | **A** play / pause, **X** stop, D-Pad to pick a button, touch the bar to scrub |
+| Now Playing | **A** play / pause, **X** stop, D-Pad to pick a button, touch the bar to scrub. **Speed** and **Boost** at the ends of the button row open a slider (0.05x / 5% steps, with 1x / 1.25x / 1.5x / 2x shortcuts): D-Pad left / right or drag to adjust, **A** or **B** to close |
 
 In a search, **B** clears it. START asks before quitting if downloads are running.
 
@@ -180,6 +184,7 @@ it needs `makerom` and `bannertool` on the PATH.
 | `source/ui.c` | Buttons, glow, text layout, icons |
 | `source/gfx_3ds.c` | citro2d drawing backend |
 | `source/player.c`, `decoder.c` | Audio thread (NDSP) and MP3 decoding (mpg123) |
+| `source/stretch.c` | Faster playback without changing pitch; volume boost (shared with readDS) |
 | `source/stream.c`, `net.c` | HTTP streaming buffer and downloads (libcurl + mbedTLS) |
 | `source/feed.c` | RSS parser, episode cache, directory search results |
 | `source/store.c`, `dl.c` | Saved data and the download queue |
